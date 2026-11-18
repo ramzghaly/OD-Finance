@@ -142,7 +142,7 @@ tr:last-child td{border-bottom:0}
 
 <div class="wrap">
   <header class="top">
-    <div class="brand"><h1>OD -Finance</h1><small>متابعة مهام القطاع المالي · <span class="num" title="رقم النسخة">نسخة 10/11 19:32</span></small></div>
+    <div class="brand"><h1>OD -Finance</h1><small>متابعة مهام القطاع المالي · <span class="num" title="رقم النسخة">نسخة 18/11 15:30</span></small></div>
     <div class="me" id="meBox" hidden></div>
   </header>
   <nav class="tabs" id="tabs" role="tablist" hidden></nav>
@@ -164,7 +164,7 @@ window.WD_OWNER = "ramz.ghaly@gmail.com";
 <script type="module">
 /* ربط السيستم بقاعدة بيانات Firebase */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, setDoc, deleteDoc, onSnapshot, query, limit, getDocs, orderBy, startAfter, documentId } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, getDocFromServer, setDoc, deleteDoc, onSnapshot, query, limit, getDocs, orderBy, startAfter, documentId } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
 
 const OWNER = window.WD_OWNER;
@@ -210,7 +210,7 @@ async function start() {
 
     const wrapSnap = s => ({ exists: s.exists(), id: s.id, data: () => s.data() });
     const wrapQuery = s => ({ docs: s.docs.map(d => ({ id: d.id, data: () => d.data() })) });
-    const ref = p => ({ id: p.split("/").pop(), get: async () => wrapSnap(await getDoc(doc(fs, p))), set: d => setDoc(doc(fs, p), d), delete: () => deleteDoc(doc(fs, p)) });
+    const ref = p => ({ id: p.split("/").pop(), get: async () => wrapSnap(await getDoc(doc(fs, p))), fresh: async () => wrapSnap(await getDocFromServer(doc(fs, p))), set: d => setDoc(doc(fs, p), d), delete: () => deleteDoc(doc(fs, p)) });
     const db = {
       doc: ref,
       collection: name => ({
@@ -616,15 +616,18 @@ function shrink(file){return new Promise((res,rej)=>{const r=new FileReader();r.
 async function recurToggle(id){const r=recurs.find(x=>x.id===id),u=me();if(!r||!u||!(u.role==='head'||r.createdBy===u.no))return;const n=clone(r);delete n.id;n.active=r.active===false;if(n.active)n.last=addD(today(),-1);
   if(await save(db.doc('recur/'+id),n)){Object.assign(r,n);view();toast(n.active?'تم تشغيل المهمة المتكررة':'تم إيقاف المهمة المتكررة');if(n.active)genRecur()}}
 function schedGen(){clearTimeout(schedGen.h);schedGen.h=setTimeout(genRecur,1500)}
+const recTomb=(r,u)=>db.doc('recur/'+r.id).set({deleted:true,active:false,rep:r.rep,title:r.title||'',to:r.to||'',sector:r.sector||'',createdBy:r.createdBy||'',files:[],deletedBy:u?u.no:'',deletedAt:new Date().toISOString()});
 async function genRecur(){if(!db||!me()||!staffReady||!tasksReady||!recurReady||genRecur.on)return;genRecur.on=true;let made=0;
-  try{const td=today();for(const r of recurs.slice()){if(r.active===false)continue;let d=addD(r.last||addD(r.start||td,-1),1);if(d>td)continue;
+  try{const td=today();for(const r of recurs.slice()){if(r.active===false||r.deleted)continue;
+      try{const fr=db.doc('recur/'+r.id),sn0=await (fr.fresh?fr.fresh():fr.get());const v=sn0.exists?sn0.data():null;if(!v||v.deleted||v.active===false||!v.rep){recurs=recurs.filter(x=>x.id!==r.id);continue}Object.assign(r,v)}catch(e){continue}
+      let d=addD(r.last||addD(r.start||td,-1),1);if(d>td)continue;
       const by=staff[r.createdBy],to=staff[r.to];if(!by||!to||by.active===false||to.active===false||!has(to,r.sector))continue;
       for(let i=0;d<=td&&i<400;i++,d=addD(d,1)){if(!occurs(r,d))continue;const id='r'+r.id+'_'+d.replace(/-/g,'');if(tasks.some(x=>x.id===id))continue;
         const sn=await db.doc('tasks/'+id).get();if(sn.exists)continue;
         const at=d===td?new Date().toISOString():new Date(d+'T08:00').toISOString();
         const t={no:nextNo(d),title:r.title,desc:r.desc||'',sector:r.sector,createdBy:r.createdBy,createdAt:at,due:addD(d,+r.days||0),prio:r.prio||'normal',status:'open',cur:0,chain:buildChain(r.sector,to,by,r.dept||''),dept:r.dept||'',recur:r.id,rep:r.rep,files:clone(r.files||[]),log:[{at,by:r.createdBy,act:'create',note:'مهمة '+REP[r.rep]+' تلقائية — موجهة إلى '+to.name}]};
         await db.doc('tasks/'+id).set(t);tasks.push(Object.assign({},t,{id}));made++}
-      const n=clone(r);delete n.id;n.last=td;await db.doc('recur/'+r.id).set(n);r.last=td}}
+      const n=clone(r);delete n.id;n.last=td;try{const fr=db.doc('recur/'+r.id),sn1=await (fr.fresh?fr.fresh():fr.get());if(!sn1.exists||sn1.data().deleted||sn1.data().active===false)continue}catch(e){continue}await db.doc('recur/'+r.id).set(n);r.last=td}}
   catch(e){}finally{genRecur.on=false;if(made)refresh()}}
 setInterval(schedGen,30*60*1000);
 
@@ -656,7 +659,7 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
     pre.push(...midSteps(t.sector,to,lv(u)));
     t.chain=pre.concat(t.chain);t.cur=0;t.log.push({at:now,by:u.no,act:'fwd',note:'إلى '+to.name+(note?' — '+note:'')});
     if(await save(db.doc('tasks/'+t.id),taskBody(t))){closeM();toast('تم تحويل المهمة إلى '+to.name);mailModal(t,to,u)}}
-  else if(f.id==='deltF'&&u){const o=tasks.find(x=>x.id===f.dataset.id);if(!o||!canDel(o,u)||busy)return closeM();busy=true;try{const rc=$('#dt_rec')&&$('#dt_rec').checked?recurs.find(r=>r.id===o.recur):null;await db.doc('tasks/'+o.id).delete();if(rc){await db.doc('recur/'+rc.id).delete();recurs=recurs.filter(r=>r!==rc)}for(const f of o.files||[])safeDrop(f,o.id);if(rc)for(const f of rc.files||[])if(!(o.files||[]).some(x=>x.id===f.id))safeDrop(f,o.id);open.delete(o.id);closeM();toast('تم حذف المهمة T-'+o.no+(rc?' وإيقاف تكرارها نهائياً':''))}catch(err){werr(err)}finally{busy=false}}
+  else if(f.id==='deltF'&&u){const o=tasks.find(x=>x.id===f.dataset.id);if(!o||!canDel(o,u)||busy)return closeM();busy=true;try{const rc=$('#dt_rec')&&$('#dt_rec').checked?recurs.find(r=>r.id===o.recur):null;await db.doc('tasks/'+o.id).delete();if(rc){const dup=recurs.filter(r=>r===rc||(r.title===rc.title&&r.to===rc.to&&r.sector===rc.sector&&r.createdBy===rc.createdBy&&r.rep===rc.rep));for(const x of dup)await recTomb(x,u);recurs=recurs.filter(r=>!dup.includes(r))}for(const f of o.files||[])safeDrop(f,o.id);if(rc)for(const f of rc.files||[])if(!(o.files||[]).some(x=>x.id===f.id))safeDrop(f,o.id);open.delete(o.id);closeM();toast('تم حذف المهمة T-'+o.no+(rc?' وإيقاف تكرارها نهائياً':''))}catch(err){werr(err)}finally{busy=false}}
   else if(f.id==='editF'&&u){const o=tasks.find(x=>x.id===f.dataset.id);if(!o||o.status!=='open'||!(o.createdBy===u.no||u.role==='head'))return closeM();const t=clone(o),ch=[];
     const nv={title:$('#et_title').value.trim(),desc:$('#et_desc').value.trim(),due:$('#et_due').value,prio:$('#et_prio').value};
     if(nv.title!==t.title)ch.push('العنوان');if(nv.desc!==(t.desc||''))ch.push('التفاصيل');if(nv.due!==t.due)ch.push('الاستحقاق من '+fD(t.due)+' إلى '+fD(nv.due));if(nv.prio!==t.prio)ch.push('الأولوية');
@@ -679,7 +682,7 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
   else if(f.id==='secF'&&u&&u.role==='head'){const id=f.dataset.id||('s'+Date.now().toString(36)),name=$('#se_name').value.trim();if(!name)return;
     if(Object.keys(SECTORS).some(k=>k!==id&&SECTORS[k]===name)){$('#se_err').textContent='يوجد قطاع بنفس الاسم.';return}
     if(await save(db.doc('sectors/'+id),{name,order:(SECDATA[id]&&SECDATA[id].order)||Date.now()})){closeM();toast('تم الحفظ')}}
-  else if(f.id==='rdelF'&&u){const r=recurs.find(x=>x.id===f.dataset.id);if(!r||!(u.role==='head'||r.createdBy===u.no)||busy)return closeM();busy=true;try{await db.doc('recur/'+r.id).delete();recurs=recurs.filter(x=>x.id!==r.id);for(const fl of r.files||[])safeDrop(fl,r.id);closeM();view();toast('تم حذف المهمة المتكررة')}catch(err){werr(err)}finally{busy=false}}
+  else if(f.id==='rdelF'&&u){const r=recurs.find(x=>x.id===f.dataset.id);if(!r||!(u.role==='head'||r.createdBy===u.no)||busy)return closeM();busy=true;try{await recTomb(r,u);recurs=recurs.filter(x=>x.id!==r.id);for(const fl of r.files||[])safeDrop(fl,r.id);closeM();view();toast('تم حذف المهمة المتكررة')}catch(err){werr(err)}finally{busy=false}}
   else if(f.id==='deptF'&&u&&u.role==='head'){const id=f.dataset.id||('d'+Date.now().toString(36)),name=$('#de_name').value.trim(),sec=$('#de_sec').value;if(!name||!SECTORS[sec])return;
     if(Object.keys(DEPTS).some(k=>k!==id&&DEPTS[k].sector===sec&&DEPTS[k].name===name)){$('#de_err').textContent='يوجد قسم بنفس الاسم في هذا القطاع.';return}
     const old=DEPTS[id];if(old&&old.sector!==sec&&people().some(p=>(p.depts||[]).includes(id))){$('#de_err').textContent='لا يمكن نقل القسم لقطاع آخر وعليه موظفون.';return}
@@ -735,7 +738,7 @@ async function boot(){view();const c=window.claude;if(!c||!c.use){view.tried=tru
   db.collection('depts').limit(500).onSnapshot(H.depts=s=>{const m={};s.docs.forEach(d=>{const x=d.data();if(x&&x.name&&x.sector)m[d.id]=x});DEPTS=m;refresh()},dead);
   db.collection('staff').limit(1000).onSnapshot(H.staff=s=>{const m={};s.docs.forEach(d=>{const x=d.data();if(x&&ROLES[x.role])m[d.id]=x});staff=m;staffReady=true;lastSync=new Date();refresh()},dead);
   db.collection('tasks').limit(1000).onSnapshot(H.tasks=s=>{tasks=s.docs.map(d=>Object.assign({},d.data(),{id:d.id})).filter(t=>Array.isArray(t.chain)&&t.chain.length);tasksReady=true;lastSync=new Date();refresh();schedGen()},dead);
-  db.collection('recur').limit(500).onSnapshot(H.recur=s=>{recurs=s.docs.map(d=>Object.assign({},d.data(),{id:d.id})).filter(r=>r&&r.rep);recurReady=true;const rb=$('#recurBox');if(rb&&me())rb.innerHTML=recurList(me());refresh();schedGen()},dead)}
+  db.collection('recur').limit(500).onSnapshot(H.recur=s=>{recurs=s.docs.map(d=>Object.assign({},d.data(),{id:d.id})).filter(r=>r&&r.rep&&!r.deleted);recurReady=true;const rb=$('#recurBox');if(rb&&me())rb.innerHTML=recurList(me());refresh();schedGen()},dead)}
 boot();
 })();
 </script>
