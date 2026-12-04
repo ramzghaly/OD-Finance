@@ -1,0 +1,38 @@
+rules_version = '2';
+// قواعد أمان سيستم OD -Finance
+// انسخها كلها في Firebase Console ← Firestore Database ← Rules ← Publish
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // صاحب السيستم: الحساب ده بس اللي يعدّل الموظفين والقطاعات والأقسام والإعدادات
+    function isOwner() {
+      return request.auth != null
+        && request.auth.token.email == 'ramz.ghaly@gmail.com'
+        && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
+    match /{coll}/{id} {
+      allow read, write: if isOwner() && coll != 'audit';
+    }
+
+    // التشغيل اليومي: المهام والمرفقات والمهام المتكررة والأرقام السرية للموظفين
+    match /{coll}/{id} {
+      allow read, write: if coll in ['tasks', 'recur', 'fchunks', 'pins'];
+    }
+
+    // الهيكل: قراءة فقط لأي حد غير صاحب السيستم
+    match /{coll}/{id} {
+      allow read: if coll in ['staff', 'sectors', 'depts'];
+    }
+
+    // سجل الحركات: أي حد يضيف حركة، صاحب السيستم بس اللي يقراه، ومحدش (ولا صاحب السيستم) يعدّل أو يمسح منه
+    match /audit/{id} {
+      allow read: if isOwner();
+      allow create: if request.resource.data.keys().hasOnly(['at', 'no', 'name', 'act', 'note', 'ua'])
+        && request.resource.data.act is string
+        && request.resource.data.act.size() < 200
+        && request.resource.data.note.size() <= 500;
+      allow update, delete: if false;
+    }
+  }
+}

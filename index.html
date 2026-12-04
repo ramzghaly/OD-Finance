@@ -142,7 +142,7 @@ tr:last-child td{border-bottom:0}
 
 <div class="wrap">
   <header class="top">
-    <div class="brand"><h1>OD -Finance</h1><small>متابعة مهام القطاع المالي · <span class="num" title="رقم النسخة">نسخة 18/11 15:30</span></small></div>
+    <div class="brand"><h1>OD -Finance</h1><small>متابعة مهام القطاع المالي · <span class="num" title="رقم النسخة">نسخة 04/12 16:30</span></small></div>
     <div class="me" id="meBox" hidden></div>
   </header>
   <nav class="tabs" id="tabs" role="tablist" hidden></nav>
@@ -163,9 +163,9 @@ window.WD_OWNER = "ramz.ghaly@gmail.com";
 </script>
 <script type="module">
 /* ربط السيستم بقاعدة بيانات Firebase */
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
+import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, getDocFromServer, setDoc, deleteDoc, onSnapshot, query, limit, getDocs, orderBy, startAfter, documentId } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
-import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
+import { getAuth, sendPasswordResetEmail, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
 
 const OWNER = window.WD_OWNER;
 let CFG = window.WD_CFG;
@@ -210,7 +210,7 @@ async function start() {
 
     const wrapSnap = s => ({ exists: s.exists(), id: s.id, data: () => s.data() });
     const wrapQuery = s => ({ docs: s.docs.map(d => ({ id: d.id, data: () => d.data() })) });
-    const ref = p => ({ id: p.split("/").pop(), get: async () => wrapSnap(await getDoc(doc(fs, p))), fresh: async () => wrapSnap(await getDocFromServer(doc(fs, p))), set: d => setDoc(doc(fs, p), d), delete: () => deleteDoc(doc(fs, p)) });
+    const ref = p => ({ id: p.split("/").pop(), get: async () => wrapSnap(await getDoc(doc(fs, p))), fresh: async () => wrapSnap(await getDocFromServer(doc(fs, p))), set: async d => { const r = await setDoc(doc(fs, p), d); try { window.__odHook && window.__odHook(p, d); } catch (e) {} return r; }, delete: async () => { const r = await deleteDoc(doc(fs, p)); try { window.__odHook && window.__odHook(p, null); } catch (e) {} return r; } });
     const db = {
       doc: ref,
       collection: name => ({
@@ -237,6 +237,11 @@ async function start() {
       signInWithPassword: async (email, pw) => { await signInWithEmailAndPassword(auth, email, pw); try { await auth.currentUser.getIdToken(true); } catch (e) {} await new Promise(r => setTimeout(r, 800)); return !!(auth.currentUser && auth.currentUser.email === OWNER); },
       refresh: async () => { try { if (auth.currentUser) await auth.currentUser.getIdToken(true); } catch (e) {} },
       signOutOwner: async () => { if (auth.currentUser) await signOut(auth); },
+      signInAny: async (email, pw) => { await signInWithEmailAndPassword(auth, email, pw); return auth.currentUser && auth.currentUser.email; },
+      currentEmail: () => auth.currentUser && auth.currentUser.email,
+      sendReset: email => sendPasswordResetEmail(auth, email),
+      createSecondary: async (email, pw) => { const a2app = initializeApp(CFG, "sec" + Date.now()); const a2 = getAuth(a2app); try { await createUserWithEmailAndPassword(a2, email, pw); } finally { try { await signOut(a2); } catch (e) {} try { await deleteApp(a2app); } catch (e) {} } },
+      auditList: async n => { const s = await getDocs(query(collection(fs, "audit"), orderBy("at", "desc"), limit(n || 1000))); return s.docs.map(d => Object.assign({ id: d.id }, d.data())); },
       sdkExport: async (cols, onProgress) => {
         const out = {}; let n = 0;
         for (const c of cols) {
@@ -341,7 +346,7 @@ const fDT=s=>{if(!s)return '';const d=new Date(s);return fD(s)+' '+pad(d.getHour
 function hash(no,pin){let s=no+':'+pin+':wdfin',h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return (h2>>>0).toString(16)+(h1>>>0).toString(16)}
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
 
-const H={};let codeOK=false,PINS={};let recurs=[],recurReady=false,lastSync=null,db=null,usr=null,staff={},tasks=[],staffReady=false,tasksReady=false,meNo=ls.get('od_me'),tab='mine',open=new Set();
+const H={};let codeOK=false,PINS={};let recurs=[],recurReady=false,lastSync=null,db=null,usr=null,staff={},tasks=[],staffReady=false,tasksReady=false,meNo=ls.get('od_me')||(()=>{try{return sessionStorage.getItem('od_me')}catch(e){return null}})(),tab='mine',open=new Set();
 let F={status:'all',sector:'all',from:'',to:'',q:''},starMonth='all',draft={title:'',desc:'',sector:'',to:'',due:today(),prio:'normal',rep:'once',day:'1',days:'1'};
 const pinOf=p=>(PINS[p.no]&&PINS[p.no].pin)||p.pin;
 const me=()=>{const p=staff[meNo];return p&&p.active!==false?p:null};
@@ -382,7 +387,7 @@ function chrome(){const u=me(),box=$('#meBox'),tb=$('#tabs');if(!u){box.hidden=t
   box.innerHTML=av(u)+'<div class="who"><b>'+esc(u.name)+'</b><span class="small muted"><span class="num">'+esc(u.no)+'</span>'+(SHOWT()?' · '+esc(tt(u))+' · '+esc(secList(u)):'')+'</span><div>'+stars(allRatings()[u.no])+'</div></div><div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;gap:4px"><button class="btn sm" data-act="pin">الرقم السري</button><button class="btn sm" data-act="logout">خروج</button></div><button class="btn sm" data-act="sync" id="syncBtn">تحديث البيانات</button><span class="small muted" style="text-align:center">آخر تحديث <span class="num">'+(lastSync?pad(lastSync.getHours())+':'+pad(lastSync.getMinutes())+':'+pad(lastSync.getSeconds()):'—')+'</span></span></div>';
   const n=tasks.filter(t=>visible(t,u)&&canAct(t,u)).length;
   const T=[['mine','دوري الآن'+(n?'<span class="badge num">'+n+'</span>':'')],['track','متابعة المهام']];
-  if(lv(u)>1)T.push(['new','مهمة جديدة']);if(lv(u)>1)T.push(['report','تقرير المهام']);T.push(['team','الفريق والتقييم']);if(u.role==='head')T.push(['coding','التكويد'],['backup','النسخ الاحتياطي']);
+  if(lv(u)>1)T.push(['new','مهمة جديدة']);if(lv(u)>1)T.push(['report','تقرير المهام']);T.push(['team','الفريق والتقييم']);if(u.role==='head')T.push(['coding','التكويد'],['backup','النسخ الاحتياطي'],['audit','سجل الحركات']);
   if(!T.some(x=>x[0]===tab))tab='mine';
   tb.innerHTML=T.map(x=>'<button class="tab" role="tab" data-tab="'+x[0]+'" aria-selected="'+(tab===x[0])+'">'+x[1]+'</button>').join('')}
 
@@ -393,10 +398,10 @@ function view(){const a=$('#app');
   if(!staffReady){a.innerHTML='<div class="empty">جارٍ تحميل البيانات…</div>';return}
   if(!Object.keys(staff).length)return setupView(a);
   const u=me();if(!u)return loginView(a);
-  if(tab==='mine')return mineView(a,u);if(tab==='track')return trackView(a,u);if(tab==='new')return newView(a,u);if(tab==='team')return teamView(a,u);if(tab==='report')return repView(a,u);if(tab==='backup'&&u.role==='head')return backupView(a,u);if(!codeOK||u.role!=='head'){tab='mine';chrome();return mineView(a,u)}return codingView(a,u)}
+  if(tab==='mine')return mineView(a,u);if(tab==='track')return trackView(a,u);if(tab==='new')return newView(a,u);if(tab==='team')return teamView(a,u);if(tab==='report')return repView(a,u);if(tab==='backup'&&u.role==='head')return backupView(a,u);if(tab==='audit'&&u.role==='head')return auditView(a,u);if(!codeOK||u.role!=='head'){tab='mine';chrome();return mineView(a,u)}return codingView(a,u)}
 
 function setupView(a){a.innerHTML='<form class="panel gate" id="setupF"><h2>أول تشغيل: حساب رئيس القطاع</h2><p class="muted small">سجّل بياناتك أولاً، ثم أضف باقي الفريق من صفحة التكويد.</p><label><span>رقم الموظف</span><input id="su_no" inputmode="numeric" required></label><label><span>الاسم</span><input id="su_name" required></label><label><span>رقم سري (3 أرقام أو أكثر)</span><input id="su_pin" type="password" inputmode="numeric" minlength="3" required></label><div class="err" id="su_err"></div><button class="btn pri">إنشاء الحساب والدخول</button></form><div class="panel gate" style="margin-top:14px;background:var(--sunk)"><h3>عندك بيانات من السيستم القديم على Claude؟</h3><p class="small muted">متعملش حساب جديد. استورد ملف البيانات <b>wd-finance-data.json</b> وهيتنقل كل الموظفين والقطاعات والأقسام والمهام.</p><button type="button" class="btn pri" data-act="impStart">استيراد ملف البيانات</button><div id="impMsg" class="small" style="min-height:1.2em"></div></div>'}
-function loginView(a){a.innerHTML='<form class="panel gate" id="loginF"><h2>تسجيل الدخول</h2><label><span>رقم الموظف</span><input id="li_no" inputmode="numeric" autocomplete="username" required></label><div id="li_who" class="row small muted"></div><label><span>الرقم السري</span><input id="li_pin" type="password" inputmode="numeric" autocomplete="current-password" required></label><div class="err" id="li_err"></div><button class="btn pri">دخول</button></form>'}
+function loginView(a){a.innerHTML='<form class="panel gate" id="loginF"><h2>تسجيل الدخول</h2><label><span>رقم الموظف</span><input id="li_no" inputmode="numeric" autocomplete="username" required></label><div id="li_who" class="row small muted"></div><label><span>الرقم السري</span><input id="li_pin" type="password" inputmode="numeric" autocomplete="current-password" required></label><label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="li_rm" style="width:auto"><span>تذكرني على الجهاز ده</span></label><div class="err" id="li_err"></div><button class="btn pri">دخول</button><div style="display:flex;gap:16px;flex-wrap:wrap;justify-content:center"><button type="button" class="linkbtn" data-act="fpOpen">نسيت الباسورد؟</button><button type="button" class="linkbtn" data-act="kyOpen">الدخول بمفتاح التشفير</button></div></form>';rmFill()}
 
 function card(t,u){const act=canAct(t,u),cr=gView(staff[t.createdBy],t.sector),isOpen=open.has(t.id),sg=u.role==='head'||t.chain.some(s=>s.ghost&&s.who===u.no),gm={},gc=t.status==='open'&&t.chain[t.cur]&&t.chain[t.cur].ghost&&!sg;if(!sg)t.chain.forEach(s=>{if(s.ghost)gm[s.who]=s.ghost});
   let st=t.status==='closed'?'<span class="pill">منتهية · مقفولة</span>':overdue(t)?'<span class="pill bad">متأخرة</span>':'<span class="pill acc">جارية</span>';
@@ -504,26 +509,165 @@ async function bkImport(file){const say=(m,bad)=>{const b=$('#bkProg');if(b){b.t
     say('تم استيراد '+n+' مستند ✔')}
   catch(e){console.error(e);if(pick)pick.disabled=false;say(e&&e.message==='fmt'?'الملف ده مش ملف نسخة من السيستم.':'تعذر الاستيراد: '+(e&&(e.message||e.code)||''),true)}}
 
-function ownerLogin(next){modal('<form id="ownF" data-next="'+next+'" style="display:contents"><h2>دخول صاحب السيستم</h2><p class="small muted">'+(next==='import'?'استيراد البيانات':next==='export'?'تصدير النسخة الاحتياطية':'التكويد')+' متاح لصاحب السيستم فقط. ادخل بإيميل وكلمة مرور حسابك على Firebase.</p><label><span>الإيميل</span><input id="ow_mail" type="email" dir="ltr" required value="'+esc(usr.ownerEmail||'')+'"></label><label><span>كلمة المرور</span><input id="ow_pw" type="password" required autocomplete="current-password"></label><div class="err" id="ow_err"></div><div class="row"><button class="btn pri">دخول</button><button type="button" class="btn" data-act="closeM">إلغاء</button></div></form>');setTimeout(()=>{const p=$('#ow_pw');if(p)p.focus()},50)}
+function ownerLogin(next){modal('<form id="ownF" data-next="'+next+'" style="display:contents"><h2>دخول صاحب السيستم</h2><p class="small muted">'+(next==='import'?'استيراد البيانات':next==='export'?'تصدير النسخة الاحتياطية':next==='sec'?'إعدادات الأمان':next==='audit'?'سجل الحركات':'التكويد')+' متاح لصاحب السيستم فقط. ادخل بإيميل وكلمة مرور حسابك على Firebase.</p><label><span>الإيميل</span><input id="ow_mail" type="email" dir="ltr" required value="'+esc(usr.ownerEmail||'')+'"></label><label><span>كلمة المرور</span><input id="ow_pw" type="password" required autocomplete="current-password"></label><div class="err" id="ow_err"></div><div class="row"><button class="btn pri">دخول</button><button type="button" class="btn" data-act="closeM">إلغاء</button></div></form>');setTimeout(()=>{const p=$('#ow_pw');if(p)p.focus()},50)}
 async function exportData(){if(exportData.on)return;exportData.on=true;toast('جارٍ تجهيز النسخة الاحتياطية…');
   try{if(!(await usr.isOwner()))throw new Error('سجّل الدخول بحساب صاحب السيستم من التكويد أولاً');const C=['sectors','depts','staff','pins','config','recur','tasks','fchunks'],P=(k,c)=>toast('جارٍ التصدير… '+k+' مستند');let out;try{out=await usr.sdkExport(C,P)}catch(e1){console.warn(e1);try{out=await usr.restExport(C,P)}catch(e2){const e=new Error((e1&&(e1.code||e1.message))+' / '+(e2&&(e2.message||e2.code)));throw e}}const n=Object.values(out).reduce((a,o)=>a+Object.keys(o).length,0);
     const d=new Date(),stamp=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
     const name=(document.title||'backup').replace(/[^A-Za-z0-9\u0600-\u06FF_-]+/g,'-').replace(/-+/g,'-').replace(/^-+|-+$/g,'')+'-backup-'+stamp+'.json';
-    const blob=new Blob([JSON.stringify(out)],{type:'application/json'});
+    const wrapped=await bkWrap(out);const blob=new Blob([JSON.stringify(wrapped)],{type:'application/json'});
     if(dl)await dl.save({filename:name,data:blob});else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),1500)}
-    toast('تم تنزيل النسخة الاحتياطية: '+n+' مستند ('+Object.keys(out.staff||{}).length+' موظف، '+Object.keys(out.tasks||{}).length+' مهمة)')}
+    toast('تم تنزيل النسخة الاحتياطية'+(wrapped.enc?' المتشفرة':'')+': '+n+' مستند ('+Object.keys(out.staff||{}).length+' موظف، '+Object.keys(out.tasks||{}).length+' مهمة)');audit('صدّر نسخة احتياطية',name+(wrapped.enc?' (متشفرة)':''))}
   catch(e){console.error(e);const m=(e&&(e.message||e.code))||'';toast(/quota|429|resource-exhausted/i.test(m)?'تعذر التصدير: الحد اليومي المجاني للقراءة من Firebase خلص النهارده. جرّب بكرة بعد الساعة 10 الصبح، أو فعّل الدفع (Blaze) في Firebase.':'تعذر التصدير: '+m)}finally{exportData.on=false}}
-function importModal(){modal('<h2>استيراد ملف البيانات</h2><p class="small muted">اختار ملف <b>wd-finance-data-light.json</b> أو <b>wd-finance-data.json</b>. الاستيراد بيضيف البيانات ويستبدل أي موظف أو مهمة ليهم نفس الرقم.</p><div class="row"><button type="button" class="btn pri" data-act="impPick" id="impPickBtn">اختيار ملف البيانات</button><button type="button" class="btn" data-act="closeM" id="impClose">إغلاق</button></div><div id="impProg" class="small" style="min-height:1.4em;font-weight:600"></div><progress id="impBar" value="0" max="1" style="width:100%" hidden></progress>')}
+function importModal(){modal('<h2>استيراد ملف البيانات</h2><p class="small muted">اختار ملف <b>wd-finance-data-light.json</b> أو <b>wd-finance-data.json</b>. الاستيراد بيضيف البيانات ويستبدل أي موظف أو مهمة ليهم نفس الرقم.</p><label><span>مفتاح التشفير (لو الملف متشفر)</span><input id="impKey" type="password" autocomplete="off"></label><div class="row"><button type="button" class="btn pri" data-act="impPick" id="impPickBtn">اختيار ملف البيانات</button><button type="button" class="btn" data-act="closeM" id="impClose">إغلاق</button></div><div id="impProg" class="small" style="min-height:1.4em;font-weight:600"></div><progress id="impBar" value="0" max="1" style="width:100%" hidden></progress>')}
 async function importData(file){const say=(m,bad)=>{const b=$('#impProg')||$('#impMsg');if(b){b.textContent=m;b.style.color=bad?'var(--bad)':'var(--ok)'}else toast(m)};
   const withTimeout=(pr,ms)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>{const e=new Error('timeout');e.code='timeout';rej(e)},ms))]);
   const pick=$('#impPickBtn');if(pick)pick.disabled=true;
-  try{say('جارٍ قراءة الملف…');const d=JSON.parse(await file.text());if(!d||!d.staff||!d.sectors)throw new Error('fmt');
+  try{say('جارٍ قراءة الملف…');let d=JSON.parse(await file.text());if(d&&d.enc){say('الملف متشفر… جارٍ فك التشفير');d=await bkUnwrap(d)}if(!d||!d.staff||!d.sectors)throw new Error('fmt');
     const order=['sectors','depts','staff','pins','config','fchunks','recur','tasks'].filter(c=>d[c]);const items=[];for(const c of order)for(const id in d[c])items.push([c,id,d[c][id]]);
     say('الملف سليم: '+Object.keys(d.staff).length+' موظف و'+Object.keys(d.tasks||{}).length+' مهمة. جارٍ النقل…');
     const bar=$('#impBar');if(bar){bar.hidden=false;bar.max=items.length;bar.value=0}
     let n=0;if(usr.restImport){n=await usr.restImport(items,k=>{if(bar)bar.value=k;say('جارٍ النقل… '+k+' / '+items.length)})}else{for(const [c,id,v] of items){await withTimeout(db.doc(c+'/'+id).set(v),30000);n++;if(bar)bar.value=n;say('جارٍ النقل… '+n+' / '+items.length)}}
-    say('تم نقل '+n+' مستند ✔ جارٍ فتح السيستم…');setTimeout(()=>location.reload(),2000)}
-  catch(e){console.error(e);if(pick)pick.disabled=false;say(e&&e.message==='fmt'?'الملف ده مش ملف بيانات السيستم.':e&&e.code==='permission-denied'?'قاعدة البيانات رفضت الحفظ ('+(e.detail||'permission-denied')+'). اتأكد إنك داخل بحساب صاحب السيستم وإن القواعد معمولها Publish.':e&&e.code==='timeout'?'الاتصال بقاعدة البيانات واقف ومفيش رد. اتأكد من النت وجرّب تاني.':'تعذر النقل: '+(e&&(e.message||e.code)||''),true)}}
+    say('تم نقل '+n+' مستند ✔ جارٍ فتح السيستم…');audit('استورد نسخة احتياطية',file.name+' · '+n+' مستند');setTimeout(()=>location.reload(),2000)}
+  catch(e){console.error(e);if(pick)pick.disabled=false;say(e&&e.message==='enc'?'الملف ده متشفر: اكتب مفتاح التشفير في الخانة واختار الملف تاني.':e&&e.message==='enckey'?'مفتاح التشفير غلط للملف ده.':e&&e.message==='fmt'?'الملف ده مش ملف بيانات السيستم.':e&&e.code==='permission-denied'?'قاعدة البيانات رفضت الحفظ ('+(e.detail||'permission-denied')+'). اتأكد إنك داخل بحساب صاحب السيستم وإن القواعد معمولها Publish.':e&&e.code==='timeout'?'الاتصال بقاعدة البيانات واقف ومفيش رد. اتأكد من النت وجرّب تاني.':'تعذر النقل: '+(e&&(e.message||e.code)||''),true)}}
+
+/* ===================== الأمان: تشفير + تذكرني + نسيت الباسورد + سجل الحركات + النسخة الليلية ===================== */
+const te=new TextEncoder(),tdc=new TextDecoder();
+const b64=u=>{let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)};
+const ub64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+async function kek(pass,salt){const k=await crypto.subtle.importKey('raw',te.encode(pass),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function aesE(key,u8){const iv=rnd(12);const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,u8);return{iv:b64(iv),ct:b64(new Uint8Array(ct))}}
+async function aesD(key,o){return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:ub64(o.iv)},key,ub64(o.ct)))}
+const ssx={get(k){try{return sessionStorage.getItem(k)}catch(e){return null}},set(k,v){try{v==null?sessionStorage.removeItem(k):sessionStorage.setItem(k,v)}catch(e){}}};
+function kv(op,key,val){return new Promise(res=>{try{const q=indexedDB.open('od_sec',1);q.onupgradeneeded=()=>q.result.createObjectStore('k');q.onerror=()=>res(null);
+  q.onsuccess=()=>{try{const t=q.result.transaction('k',op==='get'?'readonly':'readwrite'),st=t.objectStore('k'),g=op==='get'?st.get(key):op==='del'?st.delete(key):st.put(val,key);g.onsuccess=()=>res(op==='get'?g.result:true);g.onerror=()=>res(null)}catch(e){res(null)}}}catch(e){res(null)}})}
+const HEAD=()=>people().find(p=>p.role==='head')||null;
+const SECI=()=>{const h=HEAD();return h&&h.sec&&h.sec.salt?h.sec:null};
+const RECM=()=>{const h=HEAD();return h&&h.rec&&h.rec.email?String(h.rec.email).toLowerCase():''};
+const BKFILE=d=>'OD-Finance-backup-'+d+'.json';
+const dayOf=d=>new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+function dueDay(){const n=new Date();if(n.getHours()>=22)return dayOf(n);const y=new Date(n);y.setDate(y.getDate()-1);return dayOf(y)}
+const FS_OK=typeof window.showDirectoryPicker==='function';
+
+/* ----- سجل الحركات ----- */
+const ACTN={create:'أنشأ مهمة',done:'خلّص دوره في مهمة',close:'اعتمد وقفل مهمة',back:'رجّع مهمة للتعديل',fwd:'حوّل مهمة',skip:'تخطّى دور في مهمة',cskip:'تخطّى دور في مهمة',unskip:'لغى تخطّي',edit:'عدّل مهمة',fadd:'أرفق ملف',fdel:'مسح مرفق',escore:'عدّل تقييم'};
+const audSeen=new Set();
+function audit(act,note,by){if(!db)return;const p=staff[by||meNo];try{const r=db.collection('audit').doc();r.set({at:new Date().toISOString(),no:p?p.no:(by||meNo||''),name:p?p.name:'',act,note:String(note||'').slice(0,500),ua:(navigator.userAgent.match(/(Edg|Chrome|Firefox|Safari)\/[\d.]+/)||[''])[0]+(/Mobile/.test(navigator.userAgent)?' · موبايل':'')}).catch(()=>{})}catch(e){}}
+window.__odHook=(path,d)=>{try{const [c,id]=String(path).split('/');if(c==='audit'||window.__odQuiet)return;
+  if(c==='tasks'&&d&&d.log&&d.log.length){const l=d.log[d.log.length-1],k=path+'|'+l.at+'|'+l.act;if(audSeen.has(k))return;audSeen.add(k);if(Date.now()-new Date(l.at).getTime()>120000)return;
+    audit(ACTN[l.act]||l.act,'T-'+d.no+' · '+d.title+(l.note?' — '+l.note:'')+(l.score!=null?' · قيّم السابق '+l.score+'/10':''),l.by)}
+  else if(c==='tasks'&&!d){const t=tasks.find(x=>x.id===id);audit('مسح مهمة',t?'T-'+t.no+' · '+t.title:id)}
+  else if(c==='staff'){const p=staff[id];audit(d?(p?'عدّل بيانات موظف':'ضاف موظف'):'مسح موظف',(d&&d.name||p&&p.name||'')+' ('+id+')')}
+  else if(c==='pins'&&d)audit('غيّر رقم سري',(staff[id]?staff[id].name:'')+' ('+id+')')
+  else if(c==='sectors'||c==='depts')audit(d?'عدّل '+(c==='sectors'?'قطاع':'قسم'):'مسح '+(c==='sectors'?'قطاع':'قسم'),d&&d.name||id)
+  else if(c==='recur'&&d&&d.deleted)audit('أوقف مهمة متكررة',d.title||id)
+  else if(c==='recur'&&d&&d.title&&!d.deleted&&d.createdAt&&Date.now()-new Date(d.createdAt).getTime()<120000&&!audSeen.has('r|'+path)){audSeen.add('r|'+path);audit('عمل مهمة متكررة',d.title+' · '+(REP[d.rep]||d.rep))}}catch(e){}};
+
+/* ----- تذكرني ----- */
+async function rmKey(){let k=await kv('get','rm');if(k)return k;try{k=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);await kv('put','rm',k);return k}catch(e){return null}}
+async function rmSave(no,pin){try{const k=await rmKey();if(!k)return;ls.set('od_rm',JSON.stringify(await aesE(k,te.encode(JSON.stringify({no,pin})))))}catch(e){}}
+async function rmLoad(){try{const r=ls.get('od_rm');if(!r)return null;const k=await kv('get','rm');if(!k)return null;return JSON.parse(tdc.decode(await aesD(k,JSON.parse(r))))}catch(e){return null}}
+function rmClear(){ls.set('od_rm',null)}
+async function rmFill(){const cb=$('#li_rm');if(!cb)return;cb.checked=!!ls.get('od_rm');const c=await rmLoad();if(c&&$('#li_no')&&!$('#li_no').value){$('#li_no').value=c.no;$('#li_pin').value=c.pin}}
+function enterAs(no,remember,how){meNo=no;if(remember){ls.set('od_me',no);ssx.set('od_me',null)}else{ls.set('od_me',null);ssx.set('od_me',no)}tab='mine';refresh();schedGen();audit(how||'دخول');setTimeout(autoCheck,3000)}
+
+/* ----- نسيت الباسورد ----- */
+function fpModal(){modal('<form id="fpF" style="display:contents"><h2>نسيت الباسورد</h2><p class="small muted">ده لصاحب السيستم: بيبعت لينك على إيميل الاسترجاع اللي متسجل في «النسخ الاحتياطي ← الأمان». لو إنت موظف ونسيت رقمك السري، كلم رئيس القطاع يعملك رقم جديد من التكويد.</p>'
+  +'<b>1. ابعت اللينك</b><label><span>إيميل الاسترجاع</span><input id="fp_mail" type="email" dir="ltr" autocomplete="email"></label><div><button type="button" class="btn" data-act="fpSend">ابعت لينك تغيير الباسورد</button></div><div class="small" id="fp_msg" style="min-height:1.3em"></div>'
+  +'<b>2. بعد ما تعمل باسورد جديد من اللينك</b><label><span>الباسورد الجديد اللي عملته من اللينك</span><input id="fp_pw" type="password" autocomplete="new-password"></label><label><span>رقم سري جديد لدخول السيستم</span><input id="fp_pin" type="password" inputmode="numeric" minlength="3"></label><div class="err" id="fp_err"></div><div class="row"><button class="btn pri">دخول وتغيير الرقم السري</button><button type="button" class="btn" data-act="closeM">إلغاء</button></div></form>')}
+async function fpSend(){const em=($('#fp_mail').value||'').trim().toLowerCase(),m=$('#fp_msg');if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){m.textContent='اكتب الإيميل صح.';return}
+  const rec=RECM();if(!rec){m.textContent='لسه مفيش إيميل استرجاع متسجل في السيستم.';return}
+  try{if(em===rec)await usr.sendReset(em);m.textContent='لو الإيميل ده هو المسجل، هيوصلك لينك خلال دقايق (بص في الـ Spam كمان). اعمل منه باسورد جديد وكمّل الخطوة 2.';if(em===rec)audit('طلب استرجاع الباسورد',em,(HEAD()||{}).no)}catch(e){m.textContent='تعذر الإرسال: '+((e&&(e.code||e.message))||'')}}
+async function fpDo(f){const em=($('#fp_mail').value||'').trim().toLowerCase(),pw=$('#fp_pw').value,pin=$('#fp_pin').value,er=$('#fp_err'),hd=HEAD(),rec=RECM();er.textContent='';
+  if(!hd||!rec||em!==rec){er.textContent='الإيميل ده مش إيميل الاسترجاع المسجل.';return}if(!pw){er.textContent='اكتب الباسورد الجديد اللي عملته من اللينك.';return}if(!/^\d{3,}$/.test(pin)){er.textContent='الرقم السري 3 أرقام على الأقل.';return}
+  try{await usr.signInAny(em,pw)}catch(e){er.textContent=e&&/invalid|wrong|not-found/.test(e.code||'')?'الإيميل أو الباسورد مش صح.':'تعذر الدخول: '+((e&&(e.code||e.message))||'');return}
+  if(String(usr.currentEmail()||'').toLowerCase()!==rec){er.textContent='الحساب ده مش حساب الاسترجاع.';return}
+  try{await db.doc('pins/'+hd.no).set({pin:hash(hd.no,pin),at:new Date().toISOString()})}catch(e){er.textContent='تعذر حفظ الرقم السري: '+((e&&(e.code||e.message))||'');return}
+  if(String(usr.currentEmail()).toLowerCase()!==String(usr.ownerEmail).toLowerCase()){try{await usr.signOutOwner()}catch(e){}}
+  closeM();rmClear();enterAs(hd.no,false,'دخول باسترجاع الباسورد');toast('الرقم السري الجديد اتفعّل ✔')}
+
+/* ----- مفتاح التشفير ----- */
+async function keyCheck(pass){const si=SECI();if(!si)return null;try{const k=await kek(pass,ub64(si.salt));const t=tdc.decode(await aesD(k,si.ver));return t==='OD-OK'?k:null}catch(e){return null}}
+function kyModal(next){modal('<form id="kyF" data-next="'+(next||'login')+'" style="display:contents"><h2>'+(next==='device'||next==='export'?'مفتاح التشفير على الجهاز ده':'الدخول بمفتاح التشفير')+'</h2><p class="small muted">'+(next==='device'||next==='export'?'اكتب مفتاح التشفير علشان الجهاز ده يقدر يشفّر النسخ الاحتياطية ويعمل النسخة الليلية لوحده.':'لصاحب السيستم: الدخول بمفتاح التشفير بدل الرقم السري، وتقدر تعمل رقم سري جديد.')+'</p>'
+  +'<label><span>مفتاح التشفير</span><input id="ky_key" type="password" autocomplete="off" required></label>'+(next&&next!=='login'?'':'<label><span>رقم سري جديد (اختياري)</span><input id="ky_pin" type="password" inputmode="numeric"></label>')
+  +'<div class="err" id="ky_err"></div><div class="row"><button class="btn pri">'+(next&&next!=='login'?'حفظ على الجهاز ده':'دخول')+'</button><button type="button" class="btn" data-act="closeM">إلغاء</button></div></form>')}
+async function kyDo(f){const er=$('#ky_err'),next=f.dataset.next;er.textContent='';if(!SECI()){er.textContent='لسه مفيش مفتاح تشفير متسجل في السيستم.';return}
+  er.textContent='جارٍ التحقق…';const k=await keyCheck($('#ky_key').value);if(!k){er.textContent='المفتاح غلط.';audit('محاولة دخول بمفتاح تشفير غلط','',(HEAD()||{}).no);return}er.textContent='';
+  await kv('put','bk',k);await kv('put','bksalt',SECI().salt);const hd=HEAD();
+  if(next==='login'){const pin=$('#ky_pin')&&$('#ky_pin').value;if(pin){if(!/^\d{3,}$/.test(pin)){er.textContent='الرقم السري 3 أرقام على الأقل.';return}try{await db.doc('pins/'+hd.no).set({pin:hash(hd.no,pin),at:new Date().toISOString()})}catch(e){er.textContent='تعذر حفظ الرقم السري.';return}}
+    closeM();rmClear();enterAs(hd.no,false,'دخول بمفتاح التشفير');if(pin)toast('الرقم السري الجديد اتفعّل ✔');return}
+  closeM();toast('المفتاح اتحفظ على الجهاز ده ✔');if(next==='export')exportData();else view()}
+async function getBK(){const si=SECI();if(!si)return null;const k=await kv('get','bk'),s=await kv('get','bksalt');return k&&s===si.salt?k:null}
+async function bkWrap(out){const si=SECI(),k=await getBK();if(!si||!k)return out;const e=await aesE(k,te.encode(JSON.stringify(out)));return{app:'od-finance-backup',v:2,at:new Date().toISOString(),enc:{salt:si.salt,iv:e.iv,ct:e.ct}}}
+async function bkUnwrap(d){if(!d||!d.enc)return d;const tryK=async k=>{try{return JSON.parse(tdc.decode(await aesD(k,d.enc)))}catch(e){return null}};
+  const k0=await kv('get','bk'),s0=await kv('get','bksalt');if(k0&&s0===d.enc.salt){const r=await tryK(k0);if(r)return r}
+  const pass=$('#impKey')?$('#impKey').value:'';if(!pass){const e=new Error('enc');throw e}const r=await tryK(await kek(pass,ub64(d.enc.salt)));if(!r){const e=new Error('enckey');throw e}return r}
+async function bkExpStart(){if(!(await usr.isOwner()))return ownerLogin('export');if(SECI()&&!(await getBK()))return kyModal('export');exportData()}
+
+/* ----- إعدادات الأمان (داخل النسخ الاحتياطي) ----- */
+function secPanels(){const si=SECI(),rec=RECM();return '<div class="panel" id="secP"><h3>التشفير — مفتاح التشفير</h3><p class="small muted">المفتاح بيشفّر كل النسخ الاحتياطية (العادية والليلية)، ومن غيره محدش يقدر يفتحها. كمان تقدر تدخل بيه السيستم من شاشة الدخول لو نسيت رقمك السري. <b>احفظه في مكان أمين: لو ضاع مفيش طريقة تفتح النسخ المتشفرة بيه.</b></p>'
+  +'<p class="small" id="secStat">'+(si?'✔ فيه مفتاح تشفير متسجل من '+fD(String(si.at||'').slice(0,10)):'لسه مفيش مفتاح تشفير.')+' <span id="secDev"></span></p>'
+  +'<form id="secKeyF" style="display:contents"><div class="row"><label style="flex:1"><span>'+(si?'مفتاح جديد':'مفتاح التشفير')+' (8 حروف على الأقل)</span><input id="sk_1" type="password" autocomplete="new-password" minlength="8" required></label><label style="flex:1"><span>تأكيد المفتاح</span><input id="sk_2" type="password" autocomplete="new-password" minlength="8" required></label></div><div class="err" id="sk_err"></div><div class="row"><button class="btn pri">'+(si?'تغيير المفتاح':'حفظ المفتاح')+'</button>'+(si?'<button type="button" class="btn" data-act="kyDev">ادخل المفتاح على الجهاز ده</button>':'')+'</div></form></div>'
+  +'<div class="panel"><h3>إيميل استرجاع الباسورد</h3><p class="small muted">لو نسيت رقمك السري، زرار «نسيت الباسورد؟» في شاشة الدخول بيبعت لينك على الإيميل ده، ومنه تعمل باسورد وتدخل وتغيّر رقمك السري.</p><form id="recF" class="row" style="align-items:flex-end"><label style="flex:1"><span>الإيميل</span><input id="rc_mail" type="email" dir="ltr" required value="'+esc(rec)+'"></label><button class="btn pri">حفظ الإيميل</button></form><p class="small muted" id="rc_now">'+(rec?'الإيميل المسجل: <span dir="ltr">'+esc(rec)+'</span>':'لسه مفيش إيميل استرجاع.')+'</p></div>'
+  +'<div class="panel"><h3>النسخة الليلية التلقائية — الساعة 10 م</h3><p class="small muted">كل يوم الساعة 10 بالليل، السيستم وهو مفتوح على جهازك بيحفظ نسخة كاملة متشفرة باسم <span dir="ltr">OD-Finance-backup-YYYY-MM-DD.json</span> في الفولدر اللي تختاره. لو السيستم كان مقفول الساعة 10، النسخة بتتعمل أول ما تفتحه. بعدها Claude بيرفعها على Google Drive.</p><p class="small" id="fsStat">…</p><div class="row"><button type="button" class="btn" data-act="fsPick">اختيار الفولدر</button><button type="button" class="btn pri" data-act="fsNow">اعمل نسخة في الفولدر دلوقتي</button></div></div>'}
+async function secRefresh(){const d=$('#secDev');if(d)d.textContent=SECI()?((await getBK())?'· محفوظ على الجهاز ده ✔':'· مش محفوظ على الجهاز ده'):'';fsStat()}
+async function fsStat(){const el=$('#fsStat');if(!el)return;if(!FS_OK){el.textContent='المتصفح ده مش بيدعم الحفظ في فولدر — استخدم Chrome أو Edge على الكمبيوتر.';return}
+  const h=await kv('get','dir');let perm='';if(h){try{perm=await h.queryPermission({mode:'readwrite'})}catch(e){}}const at=ls.get('od_auto_at'),er=ls.get('od_auto_err');
+  el.innerHTML=(h?'الفولدر: <b>'+esc(h.name)+'</b>'+(perm==='granted'?' ✔':' — <button type="button" class="btn sm" data-act="fsAllow">اسمح بالحفظ</button>'):'لسه مختارتش فولدر.')+(at?' · آخر نسخة: <span class="num">'+new Date(+at).toLocaleString('en-GB')+'</span>':'')+(SECI()&&!(await getBK())?' · <b style="color:var(--bad)">ادخل مفتاح التشفير على الجهاز ده علشان النسخة تتشفر</b>':'')+(er?' · <span style="color:var(--bad)">آخر خطأ: '+esc(er)+'</span>':'')}
+const _bv=backupView;backupView=function(a,u){_bv(a,u);const w=a.firstElementChild;if(w)w.insertAdjacentHTML('beforeend',secPanels());secRefresh()};
+
+/* ----- النسخة الليلية ----- */
+async function fullBackup(){const C=['sectors','depts','staff','pins','config','recur','tasks','fchunks'],out={};
+  for(const c of C){try{const o=await usr.sdkExport([c]);out[c]=o[c]||{}}catch(e){if(c==='config')continue;throw new Error('قراءة '+c+': '+((e&&(e.code||e.message))||''))}}return out}
+async function autoRun(force){const h=await kv('get','dir');if(!h)throw new Error('اختار الفولدر الأول');let perm='';try{perm=await h.queryPermission({mode:'readwrite'})}catch(e){}
+  if(perm!=='granted'){if(force){perm=await h.requestPermission({mode:'readwrite'})}if(perm!=='granted')throw new Error('محتاج إذن الحفظ في الفولدر')}
+  if(SECI()&&!(await getBK()))throw new Error('ادخل مفتاح التشفير على الجهاز ده');
+  const day=force?dayOf(new Date()):dueDay(),data=await bkWrap(await fullBackup()),fh=await h.getFileHandle(BKFILE(day),{create:true}),w=await fh.createWritable();await w.write(new Blob([JSON.stringify(data)],{type:'application/json'}));await w.close();
+  if(!force||day>=dueDay())ls.set('od_auto_day',day);ls.set('od_auto_at',String(Date.now()));ls.set('od_auto_err',null);audit(force?'نسخة احتياطية في الفولدر':'نسخة احتياطية ليلية تلقائية',BKFILE(day)+(data.enc?' (متشفرة)':''));return BKFILE(day)}
+async function autoCheck(){const u=me();if(!u||u.role!=='head'||!FS_OK||autoCheck.on||!db||!tasksReady||!staffReady)return;const due=dueDay();if((ls.get('od_auto_day')||'')>=due)return;const h=await kv('get','dir');if(!h)return;
+  let perm='';try{perm=await h.queryPermission({mode:'readwrite'})}catch(e){}if(perm!=='granted'){fsBanner(true);return}
+  autoCheck.on=true;try{const n=await autoRun(false);fsBanner(false);toast('اتعملت النسخة الليلية: '+n)}catch(e){ls.set('od_auto_err',(e&&e.message)||String(e));fsBanner(true,(e&&e.message)||'')}finally{autoCheck.on=false;fsStat()}}
+function fsBanner(on,msg){let b=$('#fsBan');if(!on){if(b)b.remove();return}if(!b){b=document.createElement('div');b.id='fsBan';b.style.cssText='position:fixed;bottom:12px;inset-inline:12px;z-index:50;background:var(--surface);border:1px solid var(--accent);border-radius:10px;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;box-shadow:0 4px 16px rgba(0,0,0,.15)';document.body.appendChild(b)}
+  b.innerHTML='<span class="small" style="flex:1">النسخة الليلية لسه ماتعملتش'+(msg?' — '+esc(msg):'')+'.</span><button type="button" class="btn sm pri" data-act="fsAllow">اعمل النسخة دلوقتي</button><button type="button" class="btn sm" data-act="fsBanX">بعدين</button>'}
+setInterval(autoCheck,60000);
+
+/* ----- سجل الحركات: الشاشة ----- */
+let AUD=[],audF={no:'',q:'',from:'',to:''};
+function auditView(a,u){a.innerHTML='<div class="panel"><h2>سجل الحركات</h2><p class="small muted">كل حركة في السيستم: الدخول والخروج، وإنشاء المهام وإنهاءها وإرجاعها وتخطّيها وتحويلها وتعديلها ومسحها، والتقييمات، وتعديل الموظفين والقطاعات، والأرقام السرية، والنسخ الاحتياطية. السجل إضافة بس، محدش يقدر يعدّل فيه أو يمسح منه.</p><div id="audBody"><div class="empty">جارٍ التحميل…</div></div></div>';audLoad()}
+async function audLoad(){const b=$('#audBody');if(!b)return;if(!(await usr.isOwner())){b.innerHTML='<p class="small">السجل بيتفتح لصاحب السيستم بس.</p><button type="button" class="btn pri" data-act="audOwner">دخول صاحب السيستم</button>';return}
+  try{AUD=await usr.auditList(2000)}catch(e){b.innerHTML='<p class="small" style="color:var(--bad)">تعذر قراءة السجل: '+esc((e&&(e.code||e.message))||'')+'. اتأكد إن قواعد الأمان الجديدة اتنشرت في Firebase.</p>';return}audDraw()}
+function audDraw(){const b=$('#audBody');if(!b)return;const names=[...new Map(AUD.map(x=>[x.no,x.name||x.no])).entries()];const q=audF.q.trim().toLowerCase();
+  const L=AUD.filter(x=>(!audF.no||x.no===audF.no)&&(!audF.from||String(x.at).slice(0,10)>=audF.from)&&(!audF.to||String(x.at).slice(0,10)<=audF.to)&&(!q||((x.act||'')+' '+(x.note||'')).toLowerCase().includes(q)));
+  b.innerHTML='<div class="row" style="align-items:flex-end;flex-wrap:wrap"><label><span>الموظف</span><select id="au_no"><option value="">الكل</option>'+names.map(([n,nm])=>'<option value="'+esc(n)+'"'+(audF.no===n?' selected':'')+'>'+esc(nm)+'</option>').join('')+'</select></label><label><span>من تاريخ</span><input type="date" id="au_from" value="'+esc(audF.from)+'"></label><label><span>إلى تاريخ</span><input type="date" id="au_to" value="'+esc(audF.to)+'"></label><label style="flex:1"><span>بحث</span><input id="au_q" value="'+esc(audF.q)+'" placeholder="الحركة أو رقم المهمة"></label><button type="button" class="btn" data-act="audLoad">تحديث</button></div>'
+   +'<p class="small muted">'+L.length+' حركة'+(AUD.length>=2000?' (آخر 2000)':'')+'</p><div style="overflow:auto"><table class="audt" style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr><th>التاريخ والوقت</th><th>الموظف</th><th>الحركة</th><th>التفاصيل</th><th>الجهاز</th></tr></thead><tbody>'
+   +L.slice(0,1000).map(x=>{const d=new Date(x.at);return '<tr><td class="num" style="white-space:nowrap">'+pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()+' '+pad(d.getHours())+':'+pad(d.getMinutes())+'</td><td>'+esc(x.name||x.no)+' <span class="num muted">'+esc(x.no||'')+'</span></td><td>'+esc(x.act)+'</td><td>'+esc(x.note||'')+'</td><td class="small muted" dir="ltr">'+esc(x.ua||'')+'</td></tr>'}).join('')+'</tbody></table></div>'}
+const _st=document.createElement('style');_st.textContent='.audt th,.audt td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:start;vertical-align:top}.audt th{background:var(--bg);position:sticky;top:0}.linkbtn{background:none;border:0;color:var(--accent);cursor:pointer;font:inherit;padding:2px 0;text-decoration:underline}';document.head.appendChild(_st);
+
+/* ----- الأحداث ----- */
+document.addEventListener('input',e=>{const t=e.target;if(!t||!t.id||!/^au_/.test(t.id))return;audF[{au_no:'no',au_from:'from',au_to:'to',au_q:'q'}[t.id]]=t.value;if(t.id!=='au_q')audDraw();else{clearTimeout(audDraw.h);audDraw.h=setTimeout(()=>{audDraw();const q=$('#au_q');if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}},250)}});
+document.addEventListener('change',e=>{const t=e.target;if(t&&(t.id==='au_no'||t.id==='au_from'||t.id==='au_to')){audF[{au_no:'no',au_from:'from',au_to:'to'}[t.id]]=t.value;audDraw()}});
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
+  if(a==='fpOpen'){fpModal();const r=RECM();if(r&&$('#fp_mail'))$('#fp_mail').placeholder=r.replace(/^(.).*(@.*)$/,'$1***$2')}
+  else if(a==='fpSend')fpSend();
+  else if(a==='kyOpen')kyModal('login');
+  else if(a==='kyDev')kyModal('device');
+  else if(a==='fsPick'){if(!FS_OK)return toast('استخدم Chrome أو Edge على الكمبيوتر');try{const h=await window.showDirectoryPicker({id:'od-finance-backup',mode:'readwrite'});await kv('put','dir',h);toast('اتحفظ الفولدر ✔');fsStat();autoCheck()}catch(err){}}
+  else if(a==='fsNow'||a==='fsAllow'){try{const n=await autoRun(true);fsBanner(false);toast('اتحفظت النسخة: '+n)}catch(err){ls.set('od_auto_err',(err&&err.message)||String(err));toast('تعذرت النسخة: '+((err&&err.message)||''))}fsStat()}
+  else if(a==='fsBanX')fsBanner(false);
+  else if(a==='audLoad')audLoad();
+  else if(a==='audOwner')ownerLogin('audit');
+});
+document.addEventListener('submit',async e=>{const f=e.target;if(!['fpF','kyF','secKeyF','recF'].includes(f.id))return;e.preventDefault();e.stopImmediatePropagation();
+  if(f.id==='fpF')return fpDo(f);if(f.id==='kyF')return kyDo(f);
+  const u=me();if(!u||u.role!=='head')return;if(!(await usr.isOwner()))return ownerLogin('sec');const hd=HEAD(),base=clone(staff[hd.no]);delete base.id;
+  if(f.id==='secKeyF'){const k1=$('#sk_1').value,k2=$('#sk_2').value,er=$('#sk_err');if(k1.length<8){er.textContent='المفتاح 8 حروف على الأقل.';return}if(k1!==k2){er.textContent='التأكيد مش زي المفتاح.';return}
+    er.textContent='جارٍ الحفظ…';const salt=rnd(16),k=await kek(k1,salt),ver=await aesE(k,te.encode('OD-OK'));base.sec={salt:b64(salt),ver,at:new Date().toISOString()};
+    try{window.__odQuiet=true;try{await db.doc('staff/'+hd.no).set(base)}finally{window.__odQuiet=false}await kv('put','bk',k);await kv('put','bksalt',base.sec.salt);staff[hd.no]=Object.assign(staff[hd.no]||{},{sec:base.sec});er.textContent='';audit('غيّر مفتاح التشفير','');toast('اتحفظ مفتاح التشفير ✔ احفظه في مكان أمين');view()}catch(err){er.textContent='تعذر الحفظ: '+((err&&(err.code||err.message))||'')}}
+  else if(f.id==='recF'){const em=$('#rc_mail').value.trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))return toast('اكتب إيميل صحيح');
+    try{if(em!==String(usr.ownerEmail).toLowerCase()){try{await usr.createSecondary(em,b64(rnd(24)))}catch(err){if(!(err&&err.code==='auth/email-already-in-use'))throw err}}
+      base.rec={email:em,at:new Date().toISOString()};window.__odQuiet=true;try{await db.doc('staff/'+hd.no).set(base)}finally{window.__odQuiet=false}staff[hd.no]=Object.assign(staff[hd.no]||{},{rec:base.rec});audit('سجّل إيميل استرجاع',em);toast('اتحفظ إيميل الاسترجاع ✔');view()}
+    catch(err){toast('تعذر الحفظ: '+((err&&(err.code||err.message))||''))}}
+},true);
 
 /* ---------- modals ---------- */
 function modal(html){const m=$('#modal');m.innerHTML='<div class="panel" role="dialog" aria-modal="true">'+html+'</div>';m.hidden=false;const f=m.querySelector('input,textarea,select,button');if(f)f.focus()}
@@ -643,7 +787,7 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
   if(f.id==='setupF'){const no=$('#su_no').value.trim();if(!/^[A-Za-z0-9_\-]{1,20}$/.test(no)){$('#su_err').textContent='رقم الموظف أرقام أو حروف إنجليزية فقط.';return}
     if(usr&&(await usr.isOwner())===false){$('#su_err').textContent='أول تشغيل يتم من حساب صاحب السيستم فقط.';return}
     if(await save(db.doc('staff/'+no),{no,name:$('#su_name').value.trim(),role:'head',sectors:[],pin:hash(no,$('#su_pin').value),active:true,photo:''})){meNo=no;ls.set('od_me',no);tab='coding'}}
-  else if(f.id==='loginF'){const no=$('#li_no').value.trim(),p=staff[no];if(!p||p.active===false||pinOf(p)!==hash(no,$('#li_pin').value)){$('#li_err').textContent='رقم الموظف أو الرقم السري غير صحيح.';return}meNo=no;ls.set('od_me',no);tab='mine';refresh();schedGen()}
+  else if(f.id==='loginF'){const no=$('#li_no').value.trim(),p=staff[no];if(!p||p.active===false||pinOf(p)!==hash(no,$('#li_pin').value)){$('#li_err').textContent='رقم الموظف أو الرقم السري غير صحيح.';if(p)audit('محاولة دخول برقم سري غلط','',no);return}const rm=$('#li_rm')&&$('#li_rm').checked;if(rm)rmSave(no,$('#li_pin').value);else rmClear();enterAs(no,rm,'دخول')}
   else if(f.id==='newF'&&u&&(draft.rep||'once')!=='once'){const to=staff[$('#nt_to').value];if(!to)return;const sec=$('#nt_sector')?$('#nt_sector').value:secs(u)[0];if(!sec)return;
     const r={title:$('#nt_title').value.trim(),desc:$('#nt_desc').value.trim(),sector:sec,to:to.no,createdBy:u.no,createdAt:now,prio:$('#nt_prio').value,dept:draft.dept||'',rep:draft.rep,day:draft.rep==='daily'?'1':String(draft.day||'1'),days:Math.max(0,parseInt($('#nt_days').value,10)||0),files:[],active:true,start:today(),last:addD(today(),-1),log:[]};
     const nf=[...($('#nt_file')?$('#nt_file').files:[])],ref=db.collection('recur').doc();if(await save(ref,r)){if(nf.length)await attach(ref.id,nf,'recur');const nx=nextOcc(r);draft={title:'',desc:'',sector:draft.sector,to:'',due:today(),prio:'normal',rep:'once',day:'1',days:'1'};view();toast('تم حفظ المهمة المتكررة. أول ظهور لها يوم '+fD(nx));genRecur()}}
@@ -698,7 +842,7 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
     const t=clone(o),st=t.chain[i],old=st.score,pp=stepPerson(o,o.chain[i]);if(pick===old)return closeM();if(old==null){st.who=st.who||pp.no;st.scoredBy=u.no;st.scoredAt=st.doneAt||t.closedAt||now;st.scoreAdded=true}else if(st.scoreOrig==null)st.scoreOrig=old;(t.log||[]).forEach(l=>{if(l.score===old&&l.by===st.scoredBy&&l.at===st.scoredAt)l.score=pick});st.score=pick;st.scoreEditedBy=u.no;st.scoreEditedAt=now;const p=staff[st.who],note=$('#es_note').value.trim();
     t.log.push({at:now,by:u.no,act:'escore',note:(p?p.name:st.who)+': '+(old==null?'تقييم جديد '+pick:'من '+old+' إلى '+pick)+(note?' — '+note:'')});
     if(await save(db.doc('tasks/'+t.id),taskBody(t))){closeM();toast((old==null?'تم إضافة تقييم ':'تم تعديل التقييم إلى ')+pick+'/10')}}
-  else if(f.id==='ownF'){const er=$('#ow_err');er.textContent='';try{const ok=await usr.signInWithPassword($('#ow_mail').value.trim(),$('#ow_pw').value);if(!ok){er.textContent='الحساب ده مش حساب صاحب السيستم.';await usr.signOutOwner();return}closeM();if(f.dataset.next==='import')importModal();else if(f.dataset.next==='export')exportData();else codeGate()}
+  else if(f.id==='ownF'){const er=$('#ow_err');er.textContent='';try{const ok=await usr.signInWithPassword($('#ow_mail').value.trim(),$('#ow_pw').value);if(!ok){er.textContent='الحساب ده مش حساب صاحب السيستم.';await usr.signOutOwner();return}closeM();if(f.dataset.next==='import')importModal();else if(f.dataset.next==='export')bkExpStart();else if(f.dataset.next==='sec'||f.dataset.next==='audit')view();else codeGate()}
     catch(err){er.textContent=err&&(err.code==='auth/invalid-credential'||err.code==='auth/wrong-password'||err.code==='auth/user-not-found'||err.code==='auth/invalid-login-credentials')?'الإيميل أو كلمة المرور غير صحيحة.':'تعذر الدخول: '+(err&&(err.code||err.message)||'')}}
   else if(f.id==='codeF'&&u&&u.role==='head'){let ok=false;try{const sn=await db.doc('config/coding').get();ok=sn.exists&&(sn.data()||{}).pin===cHash($('#cd_pin').value)}catch(err){}
     if(!ok){$('#cd_err').textContent='كلمة السر غير صحيحة.';$('#cd_pin').value='';return}codeOK=true;closeM();tab='coding';chrome();view()}
@@ -713,10 +857,10 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-tab],[data
   if(b.dataset.tab){if(b.dataset.tab==='coding'&&!codeOK){codeGate();return}tab=b.dataset.tab;chrome();view();return}
   if(b.dataset.score){pick=+b.dataset.score;document.querySelectorAll('#scale button').forEach(x=>x.setAttribute('aria-pressed',x===b));$('#scalePrev').innerHTML=stars([pick],true);$('#dn_err').textContent='';return}
   const a=b.dataset.act,id=b.dataset.id;
-  if(a==='logout'){codeOK=false;meNo=null;if(usr&&usr.signOutOwner)usr.signOutOwner();ls.set('od_me',null);refresh()}
+  if(a==='logout'){audit('خروج');codeOK=false;meNo=null;if(usr&&usr.signOutOwner)usr.signOutOwner();ls.set('od_me',null);try{sessionStorage.removeItem('od_me')}catch(e){}refresh()}
   else if(a==='rep'){repOpen.has(id)?repOpen.delete(id):repOpen.add(id);view()}else if(a==='toggle'){open.has(id)?open.delete(id):open.add(id);tab==='track'?drawTrack():view()}
   else if(a==='done')doneModal(id);else if(a==='back')backModal(id);else if(a==='skip')skipModal(id);else if(a==='editt')editModal(id);else if(a==='delt')delTaskModal(id);else if(a==='closeM')closeM();
-  else if(a==='addp')personModal();else if(a==='editp')personModal(id);else if(a==='delp')delModal(id);else if(a==='mlcopy')mlCopy();else if(a==='fwd')fwdModal(id);else if(a==='fadd'){pendTask=id;$('#fileIn').click()}else if(a==='fview')fileModal(id,b.dataset.f);else if(a==='fget')fileGet(id,b.dataset.f,!!b.dataset.dl);else if(a==='fdel')fileDel(id,b.dataset.f);else if(a==='sync')syncNow();else if(a==='adds')secModal();else if(a==='edits')secModal(id);else if(a==='dels')delSec(id);else if(a==='bkExp'){usr.isOwner().then(o=>o?exportData():ownerLogin('export'))}else if(a==='bkImp'){usr.isOwner().then(o=>o?importModal():ownerLogin('import'))}else if(a==='bkPick'){$('#bkIn').click()}else if(a==='pin')pinModal();else if(a==='expAll')exportData();else if(a==='impStart'){usr.isOwner().then(o=>o?importModal():ownerLogin('import'))}else if(a==='impPick'){$('#impIn').click()}else if(a==='codechg')codeSetModal(true);else if(a==='codelock'){codeOK=false;tab='mine';chrome();view();toast('تم قفل التكويد')}else if(a==='cskip')cskipModal(id,+b.dataset.i,!!b.dataset.un);else if(a==='escore')scoreEditModal(id,+b.dataset.i);else if(a==='mailnow'){const t=tasks.find(x=>x.id===id),u=me();if(t&&u){const s=t.chain[t.cur],hs=holders(t,s).map(p=>gView(p,t.sector)).filter(p=>p&&p.no!==u.no);if(!hs.length)toast('مفيش حد تبعتله.');else mailModal(t,hs,u,t.cur===0&&!t.chain.some(x=>x.doneAt)?'new':'remind')}}else if(a==='addd')deptModal(null,b.dataset.sec);else if(a==='editd')deptModal(id);else if(a==='deld')delDept(id);else if(a==='rtog')recurToggle(id);else if(a==='rdel'){const r=recurs.find(x=>x.id===id);if(r)modal('<form id="rdelF" data-id="'+esc(id)+'" style="display:contents"><h2>حذف مهمة متكررة</h2><p>'+esc(r.title)+' · '+esc(REP[r.rep])+'</p><p>لن تُنشأ منها مهام جديدة. المهام التي أُنشئت منها قبل ذلك تبقى كما هي.</p><div class="row"><button class="btn danger">حذف</button><button type="button" class="btn" data-act="closeM">إلغاء</button></div></form>')}});
+  else if(a==='addp')personModal();else if(a==='editp')personModal(id);else if(a==='delp')delModal(id);else if(a==='mlcopy')mlCopy();else if(a==='fwd')fwdModal(id);else if(a==='fadd'){pendTask=id;$('#fileIn').click()}else if(a==='fview')fileModal(id,b.dataset.f);else if(a==='fget')fileGet(id,b.dataset.f,!!b.dataset.dl);else if(a==='fdel')fileDel(id,b.dataset.f);else if(a==='sync')syncNow();else if(a==='adds')secModal();else if(a==='edits')secModal(id);else if(a==='dels')delSec(id);else if(a==='bkExp'){bkExpStart()}else if(a==='bkImp'){usr.isOwner().then(o=>o?importModal():ownerLogin('import'))}else if(a==='bkPick'){$('#bkIn').click()}else if(a==='pin')pinModal();else if(a==='expAll')exportData();else if(a==='impStart'){usr.isOwner().then(o=>o?importModal():ownerLogin('import'))}else if(a==='impPick'){$('#impIn').click()}else if(a==='codechg')codeSetModal(true);else if(a==='codelock'){codeOK=false;tab='mine';chrome();view();toast('تم قفل التكويد')}else if(a==='cskip')cskipModal(id,+b.dataset.i,!!b.dataset.un);else if(a==='escore')scoreEditModal(id,+b.dataset.i);else if(a==='mailnow'){const t=tasks.find(x=>x.id===id),u=me();if(t&&u){const s=t.chain[t.cur],hs=holders(t,s).map(p=>gView(p,t.sector)).filter(p=>p&&p.no!==u.no);if(!hs.length)toast('مفيش حد تبعتله.');else mailModal(t,hs,u,t.cur===0&&!t.chain.some(x=>x.doneAt)?'new':'remind')}}else if(a==='addd')deptModal(null,b.dataset.sec);else if(a==='editd')deptModal(id);else if(a==='deld')delDept(id);else if(a==='rtog')recurToggle(id);else if(a==='rdel'){const r=recurs.find(x=>x.id===id);if(r)modal('<form id="rdelF" data-id="'+esc(id)+'" style="display:contents"><h2>حذف مهمة متكررة</h2><p>'+esc(r.title)+' · '+esc(REP[r.rep])+'</p><p>لن تُنشأ منها مهام جديدة. المهام التي أُنشئت منها قبل ذلك تبقى كما هي.</p><div class="row"><button class="btn danger">حذف</button><button type="button" class="btn" data-act="closeM">إلغاء</button></div></form>')}});
 document.addEventListener('input',e=>{const el=e.target,id=el.id||'';
   if(id.startsWith('f_')){F[id.slice(2)]=el.value;drawTrack()}
   else if(id.startsWith('nt_')){draft[id.slice(3)]=el.value;if(id==='nt_sector'||id==='nt_to'||id==='nt_rep'||id==='nt_day'||id==='nt_dept')view()}
