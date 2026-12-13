@@ -151,7 +151,7 @@ tr:last-child td{border-bottom:0}
 <div class="modal" id="modal" hidden></div>
 <div class="toast" id="toast" hidden></div>
 <input type="file" id="fileIn" hidden multiple accept=".xlsx,.csv,.pdf,image/*">
-<input type="file" id="impIn" accept=".json,application/json" hidden><input type="file" id="bkIn" accept=".json,application/json" hidden>
+<input type="file" id="impIn" accept=".json,application/json" multiple hidden><input type="file" id="bkIn" accept=".json,application/json" hidden>
 
 <script>
 /* إعدادات قاعدة البيانات */
@@ -519,15 +519,15 @@ async function exportData(){if(exportData.on)return;exportData.on=true;toast('ج
     toast('تم تنزيل النسخة الاحتياطية'+(wrapped.enc?' المتشفرة':'')+': '+n+' مستند ('+Object.keys(out.staff||{}).length+' موظف، '+Object.keys(out.tasks||{}).length+' مهمة)');audit('صدّر نسخة احتياطية',name+(wrapped.enc?' (متشفرة)':''))}
   catch(e){console.error(e);const m=(e&&(e.message||e.code))||'';toast(/quota|429|resource-exhausted/i.test(m)?'تعذر التصدير: الحد اليومي المجاني للقراءة من Firebase خلص النهارده. جرّب بكرة بعد الساعة 10 الصبح، أو فعّل الدفع (Blaze) في Firebase.':'تعذر التصدير: '+m)}finally{exportData.on=false}}
 function importModal(){modal('<h2>استيراد ملف البيانات</h2><p class="small muted">اختار ملف <b>wd-finance-data-light.json</b> أو <b>wd-finance-data.json</b>. الاستيراد بيضيف البيانات ويستبدل أي موظف أو مهمة ليهم نفس الرقم.</p><label><span>مفتاح التشفير (لو الملف متشفر)</span><input id="impKey" type="password" autocomplete="off"></label><div class="row"><button type="button" class="btn pri" data-act="impPick" id="impPickBtn">اختيار ملف البيانات</button><button type="button" class="btn" data-act="closeM" id="impClose">إغلاق</button></div><div id="impProg" class="small" style="min-height:1.4em;font-weight:600"></div><progress id="impBar" value="0" max="1" style="width:100%" hidden></progress>')}
-async function importData(file){const say=(m,bad)=>{const b=$('#impProg')||$('#impMsg');if(b){b.textContent=m;b.style.color=bad?'var(--bad)':'var(--ok)'}else toast(m)};
+async function importData(file,last){if(last===undefined)last=true;const say=(m,bad)=>{const b=$('#impProg')||$('#impMsg');if(b){b.textContent=m;b.style.color=bad?'var(--bad)':'var(--ok)'}else toast(m)};
   const withTimeout=(pr,ms)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>{const e=new Error('timeout');e.code='timeout';rej(e)},ms))]);
   const pick=$('#impPickBtn');if(pick)pick.disabled=true;
-  try{say('جارٍ قراءة الملف…');let d=JSON.parse(await file.text());if(d&&d.enc){say('الملف متشفر… جارٍ فك التشفير');d=await bkUnwrap(d)}if(!d||!d.staff||!d.sectors)throw new Error('fmt');
+  try{say('جارٍ قراءة الملف…');let d=JSON.parse(await file.text());if(d&&d.enc){say('الملف متشفر… جارٍ فك التشفير');d=await bkUnwrap(d)}const att=!!(d&&d.fchunks&&!d.staff);if(!att&&(!d||!d.staff||!d.sectors))throw new Error('fmt');
     const order=['sectors','depts','staff','pins','config','fchunks','recur','tasks'].filter(c=>d[c]);const items=[];for(const c of order)for(const id in d[c])items.push([c,id,d[c][id]]);
-    say('الملف سليم: '+Object.keys(d.staff).length+' موظف و'+Object.keys(d.tasks||{}).length+' مهمة. جارٍ النقل…');
+    say(att?'مرفق: '+((d.file&&d.file.name)||file.name)+'. جارٍ النقل…':'الملف سليم: '+Object.keys(d.staff).length+' موظف و'+Object.keys(d.tasks||{}).length+' مهمة. جارٍ النقل…');
     const bar=$('#impBar');if(bar){bar.hidden=false;bar.max=items.length;bar.value=0}
     let n=0;if(usr.restImport){n=await usr.restImport(items,k=>{if(bar)bar.value=k;say('جارٍ النقل… '+k+' / '+items.length)})}else{for(const [c,id,v] of items){await withTimeout(db.doc(c+'/'+id).set(v),30000);n++;if(bar)bar.value=n;say('جارٍ النقل… '+n+' / '+items.length)}}
-    say('تم نقل '+n+' مستند ✔ جارٍ فتح السيستم…');audit('استورد نسخة احتياطية',file.name+' · '+n+' مستند');setTimeout(()=>location.reload(),2000)}
+    say('تم نقل '+n+' مستند ✔'+(last?' جارٍ فتح السيستم…':''));audit('استورد نسخة احتياطية',file.name+' · '+n+' مستند');if(last)setTimeout(()=>location.reload(),2000);return true}
   catch(e){console.error(e);if(pick)pick.disabled=false;say(e&&e.message==='enc'?'الملف ده متشفر: اكتب مفتاح التشفير في الخانة واختار الملف تاني.':e&&e.message==='enckey'?'مفتاح التشفير غلط للملف ده.':e&&e.message==='fmt'?'الملف ده مش ملف بيانات السيستم.':e&&e.code==='permission-denied'?'قاعدة البيانات رفضت الحفظ ('+(e.detail||'permission-denied')+'). اتأكد إنك داخل بحساب صاحب السيستم وإن القواعد معمولها Publish.':e&&e.code==='timeout'?'الاتصال بقاعدة البيانات واقف ومفيش رد. اتأكد من النت وجرّب تاني.':'تعذر النقل: '+(e&&(e.message||e.code)||''),true)}}
 
 /* ===================== الأمان: تشفير + تذكرني + نسيت الباسورد + سجل الحركات + النسخة الليلية ===================== */
@@ -609,7 +609,7 @@ function secPanels(){const si=SECI(),rec=RECM();return '<div class="panel" id="s
   +'<p class="small" id="secStat">'+(si?'✔ فيه مفتاح تشفير متسجل من '+fD(String(si.at||'').slice(0,10)):'لسه مفيش مفتاح تشفير.')+' <span id="secDev"></span></p>'
   +'<form id="secKeyF" style="display:contents"><div class="row"><label style="flex:1"><span>'+(si?'مفتاح جديد':'مفتاح التشفير')+' (8 حروف على الأقل)</span><input id="sk_1" type="password" autocomplete="new-password" minlength="8" required></label><label style="flex:1"><span>تأكيد المفتاح</span><input id="sk_2" type="password" autocomplete="new-password" minlength="8" required></label></div><div class="err" id="sk_err"></div><div class="row"><button class="btn pri">'+(si?'تغيير المفتاح':'حفظ المفتاح')+'</button>'+(si?'<button type="button" class="btn" data-act="kyDev">ادخل المفتاح على الجهاز ده</button>':'')+'</div></form></div>'
   +'<div class="panel"><h3>إيميل استرجاع الباسورد</h3><p class="small muted">لو نسيت رقمك السري، زرار «نسيت الباسورد؟» في شاشة الدخول بيبعت لينك على الإيميل ده، ومنه تعمل باسورد وتدخل وتغيّر رقمك السري.</p><form id="recF" class="row" style="align-items:flex-end"><label style="flex:1"><span>الإيميل</span><input id="rc_mail" type="email" dir="ltr" required value="'+esc(rec)+'"></label><button class="btn pri">حفظ الإيميل</button></form><p class="small muted" id="rc_now">'+(rec?'الإيميل المسجل: <span dir="ltr">'+esc(rec)+'</span>':'لسه مفيش إيميل استرجاع.')+'</p></div>'
-  +'<div class="panel"><h3>النسخة الليلية التلقائية — الساعة 10 م</h3><p class="small muted">كل يوم الساعة 10 بالليل، السيستم وهو مفتوح على جهازك بيحفظ نسخة كاملة متشفرة باسم <span dir="ltr">OD-Finance-backup-YYYY-MM-DD.json</span> في الفولدر اللي تختاره. لو السيستم كان مقفول الساعة 10، النسخة بتتعمل أول ما تفتحه. بعدها Claude بيرفعها على Google Drive.</p><p class="small" id="fsStat">…</p><div class="row"><button type="button" class="btn" data-act="fsPick">اختيار الفولدر</button><button type="button" class="btn pri" data-act="fsNow">اعمل نسخة في الفولدر دلوقتي</button></div></div>'}
+  +'<div class="panel"><h3>النسخة الليلية التلقائية — الساعة 10 م</h3><p class="small muted">كل يوم الساعة 10 بالليل، السيستم وهو مفتوح على جهازك بيحفظ نسخة متشفرة من البيانات باسم <span dir="ltr">OD-Finance-backup-YYYY-MM-DD.json</span> في الفولدر اللي تختاره، وكل مرفق جديد بيتحفظ مرة واحدة بس في فولدر <span dir="ltr">files</span> جواه. للاسترجاع: استورد ملف النسخة ومعاه ملفات المرفقات مع بعض. لو السيستم كان مقفول الساعة 10، النسخة بتتعمل أول ما تفتحه. بعدها Claude بيرفعها على Google Drive.</p><p class="small" id="fsStat">…</p><div class="row"><button type="button" class="btn" data-act="fsPick">اختيار الفولدر</button><button type="button" class="btn pri" data-act="fsNow">اعمل نسخة في الفولدر دلوقتي</button></div></div>'}
 async function secRefresh(){const d=$('#secDev');if(d)d.textContent=SECI()?((await getBK())?'· محفوظ على الجهاز ده ✔':'· مش محفوظ على الجهاز ده'):'';fsStat()}
 async function fsStat(){const el=$('#fsStat');if(!el)return;if(!FS_OK){el.textContent='المتصفح ده مش بيدعم الحفظ في فولدر — استخدم Chrome أو Edge على الكمبيوتر.';return}
   const h=await kv('get','dir');let perm='';if(h){try{perm=await h.queryPermission({mode:'readwrite'})}catch(e){}}const at=ls.get('od_auto_at'),er=ls.get('od_auto_err');
@@ -617,13 +617,22 @@ async function fsStat(){const el=$('#fsStat');if(!el)return;if(!FS_OK){el.textCo
 const _bv=backupView;backupView=function(a,u){_bv(a,u);const w=a.firstElementChild;if(w)w.insertAdjacentHTML('beforeend',secPanels());secRefresh()};
 
 /* ----- النسخة الليلية ----- */
-async function fullBackup(){const C=['sectors','depts','staff','pins','config','recur','tasks','fchunks'],out={};
+async function fullBackup(){const C=['sectors','depts','staff','pins','config','recur','tasks'],out={};
   for(const c of C){try{const o=await usr.sdkExport([c]);out[c]=o[c]||{}}catch(e){if(c==='config')continue;throw new Error('قراءة '+c+': '+((e&&(e.code||e.message))||''))}}return out}
 async function autoRun(force){const h=await kv('get','dir');if(!h)throw new Error('اختار الفولدر الأول');let perm='';try{perm=await h.queryPermission({mode:'readwrite'})}catch(e){}
   if(perm!=='granted'){if(force){perm=await h.requestPermission({mode:'readwrite'})}if(perm!=='granted')throw new Error('محتاج إذن الحفظ في الفولدر')}
   if(SECI()&&!(await getBK()))throw new Error('ادخل مفتاح التشفير على الجهاز ده');
-  const day=force?dayOf(new Date()):dueDay(),data=await bkWrap(await fullBackup()),fh=await h.getFileHandle(BKFILE(day),{create:true}),w=await fh.createWritable();await w.write(new Blob([JSON.stringify(data)],{type:'application/json'}));await w.close();
-  if(!force||day>=dueDay())ls.set('od_auto_day',day);ls.set('od_auto_at',String(Date.now()));ls.set('od_auto_err',null);audit(force?'نسخة احتياطية في الفولدر':'نسخة احتياطية ليلية تلقائية',BKFILE(day)+(data.enc?' (متشفرة)':''));return BKFILE(day)}
+  const day=force?dayOf(new Date()):dueDay(),full=await fullBackup(),data=await bkWrap(full),fh=await h.getFileHandle(BKFILE(day),{create:true}),w=await fh.createWritable();await w.write(new Blob([JSON.stringify(data)],{type:'application/json'}));await w.close();
+  const nf=await bkFiles(h,full);
+  if(!force||day>=dueDay())ls.set('od_auto_day',day);ls.set('od_auto_at',String(Date.now()));ls.set('od_auto_err',null);audit(force?'نسخة احتياطية في الفولدر':'نسخة احتياطية ليلية تلقائية',BKFILE(day)+(data.enc?' (متشفرة)':'')+(nf?' + '+nf+' مرفق جديد':''));return BKFILE(day)+(nf?' + '+nf+' مرفق جديد':'')}
+/* المرفقات: كل مرفق بيتحفظ مرة واحدة بس في فولدر files جوه فولدر النسخ، علشان النسخة اليومية تفضل صغيرة */
+const BKATT=id=>'OD-Finance-file-'+id+'.json';
+async function bkFiles(h,full){const fd=await h.getDirectoryHandle('files',{create:true}),M=new Map();
+  for(const c of ['tasks','recur'])for(const t of Object.values(full[c]||{}))for(const f of (t&&t.files)||[])if(f&&f.id&&f.n)M.set(f.id,f);
+  let n=0;for(const f of M.values()){try{await fd.getFileHandle(BKATT(f.id));continue}catch(e){}
+    const ch={};let ok=true;for(let i=0;i<f.n;i++){const sn=await db.doc('fchunks/'+f.id+'_'+i).get();if(!sn.exists){ok=false;break}ch[f.id+'_'+i]=sn.data()}if(!ok)continue;
+    const d=await bkWrap({fchunks:ch,file:{id:f.id,name:f.name,ext:f.ext,size:f.size,n:f.n}}),x=await fd.getFileHandle(BKATT(f.id),{create:true}),w=await x.createWritable();await w.write(new Blob([JSON.stringify(d)],{type:'application/json'}));await w.close();n++}
+  return n}
 async function autoCheck(){const u=me();if(!u||u.role!=='head'||!FS_OK||autoCheck.on||!db||!tasksReady||!staffReady)return;const due=dueDay();if((ls.get('od_auto_day')||'')>=due)return;const h=await kv('get','dir');if(!h)return;
   let perm='';try{perm=await h.queryPermission({mode:'readwrite'})}catch(e){}if(perm!=='granted'){fsBanner(true);return}
   autoCheck.on=true;try{const n=await autoRun(false);fsBanner(false);toast('اتعملت النسخة الليلية: '+n)}catch(e){ls.set('od_auto_err',(e&&e.message)||String(e));fsBanner(true,(e&&e.message)||'')}finally{autoCheck.on=false;fsStat()}}
@@ -869,7 +878,7 @@ document.addEventListener('input',e=>{const el=e.target,id=el.id||'';
   else if(id==='li_no'){const p=staff[el.value.trim()];$('#li_who').innerHTML=p&&p.active!==false?av(p,'sm')+'<span>'+esc(p.name)+' · '+esc(tt(p))+'</span>':''}
   else if(id==='pe_photo'&&el.files[0])shrink(el.files[0]).then(d=>{photoData=d;$('#pe_prev').innerHTML=av({name:'',photo:d},'lg')}).catch(()=>toast('تعذر قراءة الصورة'))});
 document.addEventListener('change',e=>{if(e.target&&e.target.id==='bkIn'&&e.target.files[0]){const f=e.target.files[0];e.target.value='';bkImport(f)}});
-document.addEventListener('change',e=>{if(e.target&&e.target.id==='impIn'&&e.target.files[0]){const f=e.target.files[0];e.target.value='';importData(f)}});
+document.addEventListener('change',e=>{if(e.target&&e.target.id==='impIn'&&e.target.files[0]){const fs=[...e.target.files].sort((a,b)=>/-file-/.test(a.name)-/-file-/.test(b.name));e.target.value='';(async()=>{for(let i=0;i<fs.length;i++){if(!(await importData(fs[i],i===fs.length-1)))break}})()}});
 $('#fileIn').addEventListener('change',e=>{const fs=[...e.target.files];e.target.value='';if(pendTask&&fs.length)attach(pendTask,fs)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#modal').hidden)closeM()});
 
