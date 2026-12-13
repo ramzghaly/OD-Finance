@@ -619,21 +619,25 @@ const _bv=backupView;backupView=function(a,u){_bv(a,u);const w=a.firstElementChi
 /* ----- النسخة الليلية ----- */
 async function fullBackup(){const C=['sectors','depts','staff','pins','config','recur','tasks'],out={};
   for(const c of C){try{const o=await usr.sdkExport([c]);out[c]=o[c]||{}}catch(e){if(c==='config')continue;throw new Error('قراءة '+c+': '+((e&&(e.code||e.message))||''))}}return out}
-async function autoRun(force){const h=await kv('get','dir');if(!h)throw new Error('اختار الفولدر الأول');let perm='';try{perm=await h.queryPermission({mode:'readwrite'})}catch(e){}
+async function autoRun(force){if(autoRun.on)throw new Error('النسخة شغالة دلوقتي، استنى لحد ما تخلص');autoRun.on=true;try{return await autoRun0(force)}finally{autoRun.on=false}}
+async function autoRun0(force){const h=await kv('get','dir');if(!h)throw new Error('اختار الفولدر الأول');let perm='';try{perm=await h.queryPermission({mode:'readwrite'})}catch(e){}
   if(perm!=='granted'){if(force){perm=await h.requestPermission({mode:'readwrite'})}if(perm!=='granted')throw new Error('محتاج إذن الحفظ في الفولدر')}
   if(SECI()&&!(await getBK()))throw new Error('ادخل مفتاح التشفير على الجهاز ده');
   const day=force?dayOf(new Date()):dueDay(),full=await fullBackup(),data=await bkWrap(full),fh=await h.getFileHandle(BKFILE(day),{create:true}),w=await fh.createWritable();await w.write(new Blob([JSON.stringify(data)],{type:'application/json'}));await w.close();
-  const nf=await bkFiles(h,full);
-  if(!force||day>=dueDay())ls.set('od_auto_day',day);ls.set('od_auto_at',String(Date.now()));ls.set('od_auto_err',null);audit(force?'نسخة احتياطية في الفولدر':'نسخة احتياطية ليلية تلقائية',BKFILE(day)+(data.enc?' (متشفرة)':'')+(nf?' + '+nf+' مرفق جديد':''));return BKFILE(day)+(nf?' + '+nf+' مرفق جديد':'')}
+  ls.set('od_auto_err',null);const nf=await bkFiles(h,full);
+  if(!force||day>=dueDay())ls.set('od_auto_day',day);ls.set('od_auto_at',String(Date.now()));audit(force?'نسخة احتياطية في الفولدر':'نسخة احتياطية ليلية تلقائية',BKFILE(day)+(data.enc?' (متشفرة)':'')+(nf?' + '+nf+' مرفق جديد':''));return BKFILE(day)+(nf?' + '+nf+' مرفق جديد':'')}
 /* المرفقات: كل مرفق بيتحفظ مرة واحدة بس في فولدر files جوه فولدر النسخ، علشان النسخة اليومية تفضل صغيرة */
 const BKATT=id=>'OD-Finance-file-'+id+'.json';
 async function bkFiles(h,full){const fd=await h.getDirectoryHandle('files',{create:true}),M=new Map();
   for(const c of ['tasks','recur'])for(const t of Object.values(full[c]||{}))for(const f of (t&&t.files)||[])if(f&&f.id&&f.n)M.set(f.id,f);
-  let n=0;for(const f of M.values()){try{await fd.getFileHandle(BKATT(f.id));continue}catch(e){}
-    const ch={};let ok=true;for(let i=0;i<f.n;i++){const sn=await db.doc('fchunks/'+f.id+'_'+i).get();if(!sn.exists){ok=false;break}ch[f.id+'_'+i]=sn.data()}if(!ok)continue;
-    const d=await bkWrap({fchunks:ch,file:{id:f.id,name:f.name,ext:f.ext,size:f.size,n:f.n}}),x=await fd.getFileHandle(BKATT(f.id),{create:true}),w=await x.createWritable();await w.write(new Blob([JSON.stringify(d)],{type:'application/json'}));await w.close();n++}
+  let n=0,bad=0;for(const f of M.values()){try{const x=await fd.getFileHandle(BKATT(f.id));if((await x.getFile()).size>0)continue}catch(e){}
+    try{const ch={};let ok=true;for(let i=0;i<f.n;i++){const sn=await db.doc('fchunks/'+f.id+'_'+i).get();if(!sn.exists){ok=false;break}ch[f.id+'_'+i]=sn.data()}if(!ok)continue;
+      const blob=new Blob([JSON.stringify(await bkWrap({fchunks:ch,file:{id:f.id,name:f.name,ext:f.ext,size:f.size,n:f.n}}))],{type:'application/json'});
+      for(let k=0;k<3;k++){try{const x=await fd.getFileHandle(BKATT(f.id),{create:true}),w=await x.createWritable();await w.write(blob);await w.close();n++;break}catch(e){if(k===2)throw e;await new Promise(r=>setTimeout(r,1500))}}}
+    catch(e){bad++;console.warn('attachment backup',f.id,e)}}
+  if(bad)ls.set('od_auto_err',bad+' مرفق ماتحفظش، هيتحفظ في النسخة الجاية');
   return n}
-async function autoCheck(){const u=me();if(!u||u.role!=='head'||!FS_OK||autoCheck.on||!db||!tasksReady||!staffReady)return;const due=dueDay();if((ls.get('od_auto_day')||'')>=due)return;const h=await kv('get','dir');if(!h)return;
+async function autoCheck(){const u=me();if(!u||u.role!=='head'||!FS_OK||autoCheck.on||autoRun.on||!db||!tasksReady||!staffReady)return;const due=dueDay();if((ls.get('od_auto_day')||'')>=due)return;const h=await kv('get','dir');if(!h)return;
   let perm='';try{perm=await h.queryPermission({mode:'readwrite'})}catch(e){}if(perm!=='granted'){fsBanner(true);return}
   autoCheck.on=true;try{const n=await autoRun(false);fsBanner(false);toast('اتعملت النسخة الليلية: '+n)}catch(e){ls.set('od_auto_err',(e&&e.message)||String(e));fsBanner(true,(e&&e.message)||'')}finally{autoCheck.on=false;fsStat()}}
 function fsBanner(on,msg){let b=$('#fsBan');if(!on){if(b)b.remove();return}if(!b){b=document.createElement('div');b.id='fsBan';b.style.cssText='position:fixed;bottom:12px;inset-inline:12px;z-index:50;background:var(--surface);border:1px solid var(--accent);border-radius:10px;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;box-shadow:0 4px 16px rgba(0,0,0,.15)';document.body.appendChild(b)}
